@@ -96,7 +96,7 @@ rs232_rts[] = {
 };
 
 static const char *
-rs232_error[] = {
+rs232_error[RS232_ERR_MAX] = {
 	"no error",
 	"unknown error",
 	"open error",
@@ -109,6 +109,11 @@ rs232_error[] = {
 	"timeout error",
 	"ioctl error",
 	"port closed error",
+	"break condition",
+	"framing error",
+	"parity error",
+	"receive buffer overflow",
+	"overrun error",
 };
 
 #ifdef RS232_DEBUG

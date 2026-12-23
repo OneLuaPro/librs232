@@ -472,7 +472,7 @@ rs232_read_ovl(struct rs232_port_t *p, unsigned char *buf,
 	*read_len = 0;
 
 	while (1) {
-		DWORD readed, error_mask, event_mask;
+		DWORD readed, error_mask = 0, event_mask;
 		unsigned int ret;
 		monotonic_diff_t elapsed = GetMonotonicDelta(started, GetMonotonicTime());
 
@@ -480,6 +480,13 @@ rs232_read_ovl(struct rs232_port_t *p, unsigned char *buf,
 			return *read_len ? RS232_ERR_NOERROR : RS232_ERR_TIMEOUT;
 
 		ret = read_n_ovl(p, ptr, buf_len - *read_len, &readed, &error_mask);
+
+		/* a line error does not make these bytes invalid, and they are
+		 * already gone from the driver: return them with the error */
+		ptr += readed;
+		*read_len += readed;
+
+		assert(*read_len <= buf_len);
 
 		if (error_mask) {
 			if (error_mask & CE_BREAK)
@@ -518,11 +525,6 @@ rs232_read_ovl(struct rs232_port_t *p, unsigned char *buf,
 
 			continue;
 		}
-
-		ptr += readed;
-		*read_len += readed;
-
-		assert(*read_len <= buf_len);
 
 		if(*read_len == buf_len)
 			break;

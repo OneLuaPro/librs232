@@ -79,6 +79,8 @@ This section lists the available error codes used by all methods to indicate suc
 | `rs232.RS232_ERR_RXOVERFLOW`  | 15    | The receive buffer has overflowed.                       |
 | `rs232.RS232_ERR_OVERRUN`     | 16    | Data was overrun (new byte arrived before old was read). |
 
+The line errors 12 to 16 are reported on Windows only. `port:read()` returns the bytes it has received so far in `data` together with such an error. The error may stem from an earlier disturbance, for example a change of the baud rate, so a program can check the data and continue reading.
+
 ## Examples
 Below are practical examples illustrating how to use the API for common tasks.
 
