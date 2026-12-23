@@ -88,9 +88,10 @@ rs232_end(struct rs232_port_t *p)
 
 	rs232_flush(p);
 
+	/* this fails if the device is gone, for example an unplugged USB
+	 * adapter, but the file still has to be closed */
 	if (tcsetattr(ux->fd, TCSANOW, &ux->oldterm) < 0) {
 		DBG("tcsetattr() %d %s\n", errno, strerror(errno))
-		return;
 	}
 
 	rs232_close(p);

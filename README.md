@@ -100,6 +100,12 @@ On Linux the ports are called `/dev/ttyUSB0` and `/dev/ttyUSB1`, for example. Th
 
 The suite covers the baud rates up to 460800, data formats, timeouts, the input queue, flow control, closed ports and line errors (Windows only). Virtual ports such as the pseudo terminals of `socat` do not support all data formats, so some tests fail there.
 
+The script `bindings/lua/test/test_unplug.lua` checks that a port is released after its USB adapter was unplugged. It asks to unplug the adapter and to plug it in again:
+
+```cmd
+lua bindings\lua\test\test_unplug.lua COM3
+```
+
 ## Changes from upstream
 
 This fork does not merge srdgame's repository as a whole any more, but picks single commits:

@@ -192,14 +192,14 @@ rs232_end(struct rs232_port_t *p)
 
 	rs232_flush(p);
 
+	/* this fails if the device is gone, for example an unplugged USB
+	 * adapter, but the handle still has to be closed */
 	if (!SetCommState(wx->fd, &wx->old_dcb)) {
 		DBG("SetCommState() %s\n", last_error());
-		return;
 	}
 
 	if (!SetCommTimeouts(wx->fd, &wx->old_tm)) {
 		DBG("SetCommTimeouts() %s\n", last_error());
-		return;
 	}
 
 	rs232_close(p);
