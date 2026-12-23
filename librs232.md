@@ -27,7 +27,7 @@ These methods manage data transmission, buffer states, and the connection lifecy
 | `port:sendbrk()`        | none                           | `error_code`              | Sends a break-signal with 250ms duration.                    |
 | `port:device()`         | none                           | `path` (string)           | Returns the device path (e.g., `"/dev/ttyUSB0"` or `"COM1"`). |
 | `port:fd()`             | none                           | `handle` (int)            | Returns the underlying system file descriptor.               |
-| `port:close()`          | none                           | `error_code`              | Closes the port and releases system resources.               |
+| `port:close()`          | none                           | `error_code`              | Closes the port and releases system resources. Closing it again returns `RS232_ERR_PORT_CLOSED`. |
 
 ## Configuration Setters
 All setter methods require exactly **one argument** from the specified list and return an **error code** (`rs232.RS232_ERR_*`).

@@ -1199,6 +1199,11 @@ rs232_close(struct rs232_port_t *p)
 		return RS232_ERR_CLOSE;
 	}
 
+	/* the handle is gone, so rs232_end() must not use it again: Windows may
+	 * already have given the same value to another port */
+	wx->fd = INVALID_HANDLE_VALUE;
+	p->status = RS232_PORT_CLOSED;
+
 #ifdef USE_OVERLAPPED
 	ret = CloseHandle(wx->oWait.hEvent);
 	if (ret == 0) {

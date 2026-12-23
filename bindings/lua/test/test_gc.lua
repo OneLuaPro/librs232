@@ -24,6 +24,29 @@ local function gc()
 	end
 end
 
+-- a closed port must not be closed again when it is collected, because its
+-- handle may already belong to the next port
+do
+local e, old = rs232.open(port_name)
+assert(e == rs232.RS232_ERR_NOERROR, errf(e))
+assert(old:close() == rs232.RS232_ERR_NOERROR)
+
+e = old:close()
+assert(e == rs232.RS232_ERR_PORT_CLOSED, errf(e))
+
+local e, new = rs232.open(port_name)
+assert(e == rs232.RS232_ERR_NOERROR, errf(e))
+
+old = nil
+gc()
+
+e = new:in_queue()
+assert(e == rs232.RS232_ERR_NOERROR, errf(e))
+
+e = new:close()
+assert(e == rs232.RS232_ERR_NOERROR, errf(e))
+end
+
 do
 local e, p1 = rs232.open(port_name)
 assert(e == rs232.RS232_ERR_NOERROR, errf(e))
