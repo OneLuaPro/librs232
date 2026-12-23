@@ -1,27 +1,24 @@
 package = "rs232"
-version = "0.1.0-1"
+version = "1.0.6-1"
 
 source = {
-  url = "https://github.com/moteus/librs232/archive/v0.1.0.zip",
-  dir = "librs232-0.1.0",
+  url = "git+https://github.com/OneLuaPro/librs232.git",
+  tag = "v1.0.6-0",
 }
 
 description = {
   summary    = "Serial port communication library",
-  homepage   = "https://github.com/moteus/librs232",
+  homepage   = "https://github.com/OneLuaPro/librs232",
   license    = "MIT/X11",
-  maintainer = "Alexey Melnichuk",
+  maintainer = "The OneLuaPro project authors",
   detailed   = [[
-  This library based on`librs232` and provide OO API for `librs232`
-  Also this libray has some bug fixes for `librs232`, but this is not official `librs232` library.
+  Serial communication over RS-232. The module `rs232.core` is the binding of
+  the C library `librs232`, the module `rs232` provides an OO API for it.
   ]],
 }
 
 dependencies = {
-  "lua >= 5.1, < 5.4"
-}
-
-external_dependencies = {
+  "lua >= 5.1, < 5.6"
 }
 
 build = {

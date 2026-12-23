@@ -22,137 +22,164 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 -------------------------------------------------------------------------------
-FORK-TRACKER: GitHub Network Activity Monitor
+FORK-TRACKER: lists new commits in all forks of a GitHub repository
 -------------------------------------------------------------------------------
-This script recursively scans a GitHub repository's entire fork network
-(including forks of forks) to identify active development branches.
+The script scans the whole fork network of MY_REPO, from the original
+repository down to forks of forks. For every fork that was pushed to since the
+last review it lists the commits that MY_REPO does not have.
 
-Key Features:
-- Baseline Comparison: Compares the last commit date of every fork against
-  your own repository's last update.
-- Deep Scanning: Traverses the network tree to find active "grandchild" forks
-  even if their parent repositories are inactive.
-- Activity Detection: Flags forks that contain commits newer than your
-  baseline, helping maintainers track upstream changes or community patches.
-- Tree Visualization: Outputs a structured ASCII tree of the discovered network.
+The date of the last review is a constant below. Set it to the current date
+once you have looked at the result. It does not depend on your own commits.
 
-Usage: lua fork-tracker.lua <token> [-d <depth>]
+The GitHub token is read from the environment variable GITHUB_TOKEN. It needs
+no permissions, because the script only reads public data.
+
+Usage: lua fork-tracker.lua [--since <YYYY-MM-DD>]
 ]]--
 
-local https = require("ssl.https")
-local json = require("cjson")
-local ltn12 = require("ltn12")
-local argparse = require("argparse")
-
--- Hardcoded repository configuration
-local ROOT_REPO = "srdgame/librs232"
 local MY_REPO = "OneLuaPro/librs232"
+local REVIEWED = "2026-12-23"
 
--- Argument parsing
-local parser = argparse("fork-tracker", "Compares last commit dates of all forks against " .. MY_REPO)
-parser:argument("token", "GitHub Personal Access Token")
-parser:option("-d --depth", "Maximum recursion depth for fork scanning", 3)
-local args = parser:parse()
+local API = "https://api.github.com"
+local PAGE_SIZE = 100
+local TIMEOUT = 30              -- s
 
-local API_TOKEN = args.token
-local MAX_DEPTH = tonumber(args.depth)
+local argparse = require "argparse"
+local curl = require "cURL"
+local json = require "cjson"
 
-local function github_get(path)
-   local response_body = {}
-   local _, code = https.request({
-	 url = "https://api.github.com" .. path,
-	 headers = {
-            ["User-Agent"] = "Lua-Scanner",
-            ["Authorization"] = "token " .. API_TOKEN,
-            ["Accept"] = "application/vnd.github+json"
-	 },
-	 verify = "none",
-	 sink = ltn12.sink.table(response_body)
-   })
-   if code == 401 then
-      print("\n[ERROR] 401 Unauthorized: Your GitHub token is invalid or has been revoked.")
-      os.exit(1)
-   elseif code == 403 then
-      print("\n[ERROR] 403 Forbidden: API Rate limit exceeded or insufficient permissions.")
-      os.exit(1)
-   elseif code ~= 200 then
-      print("\n[ERROR] HTTP " .. tostring(code) .. " occurred.")
-      return nil
-   end
-   return json.decode(table.concat(response_body))
+local function quit(message)
+   io.stderr:write("fork-tracker: ", message, "\n")
+   os.exit(1)
 end
 
--- Fetches the date of the very last commit in a repo
-local function get_last_commit_date(repo)
-   local data = github_get("/repos/" .. repo .. "/commits?per_page=1")
-   if data and data[1] then
-      return data[1].commit.committer.date
-   end
-   return nil
+local parser = argparse("fork-tracker",
+   "Lists commits in the fork network that " .. MY_REPO .. " does not have")
+parser:option("--since", "Only forks pushed to since this date (YYYY-MM-DD)",
+              REVIEWED)
+local since = parser:parse().since
+if not since:match "^%d%d%d%d%-%d%d%-%d%d$" then
+   quit("the date must have the form YYYY-MM-DD: " .. since)
 end
 
-local my_last_update = get_last_commit_date(MY_REPO)
+local token = os.getenv "GITHUB_TOKEN"
+if not token or token == "" then
+   quit "the environment variable GITHUB_TOKEN is not set"
+end
 
-local function fetch_active_forks(repo_full_name, depth)
-   if depth > MAX_DEPTH then return {} end
+-- Returns the decoded answer, or nil and a message if GitHub refuses this
+-- request only. cURL checks certificate and host name; NATIVE_CA makes it use
+-- the certificates of Windows.
+local function get(path)
+   local parts = {}
+   local request = curl.easy {
+      url = API .. path,
+      timeout = TIMEOUT,
+      followlocation = true,
+      useragent = "fork-tracker",
+      httpheader = {
+         "Accept: application/vnd.github+json",
+         "Authorization: Bearer " .. token,
+      },
+      writefunction = function(part)
+         parts[#parts + 1] = part
+         return #part
+      end,
+   }
+   request:setopt_ssl_options(curl.SSLOPT_NATIVE_CA)
+   local ok, err = pcall(request.perform, request)
+   local status = ok and request:getinfo_response_code()
+   request:close()
+   if not ok then quit(tostring(err)) end
 
-   local forks = github_get("/repos/" .. repo_full_name .. "/forks?per_page=100&sort=stargazers")
-   if not forks then return {} end
+   local decoded, answer = pcall(json.decode, table.concat(parts))
+   if status == 200 and decoded then return answer end
+   local message = "HTTP status " .. status
+   if decoded and type(answer) == "table" and answer.message then
+      message = message .. ", " .. answer.message
+   end
+   -- wrong token or too many requests: every other request would fail, too
+   if status == 401 or status == 403 or status == 429 then quit(message) end
+   return nil, message
+end
 
-   local results = {}
-   for _, f in ipairs(forks) do
-      if f.full_name ~= MY_REPO then
-         local fork_last_update = get_last_commit_date(f.full_name)
+local function must(answer, message)
+   if not answer then quit(message) end
+   return answer
+end
 
-         local sub_results = fetch_active_forks(f.full_name, depth + 1)
+-- Calls visit for every direct and indirect fork of a repository.
+local function eachFork(parent, visit)
+   local page = 1
+   repeat
+      local forks = must(get(("/repos/%s/forks?per_page=%d&page=%d")
+                             :format(parent, PAGE_SIZE, page)))
+      for _, fork in ipairs(forks) do
+         visit(fork, parent)
+         if fork.forks_count > 0 then eachFork(fork.full_name, visit) end
+      end
+      page = page + 1
+   until #forks < PAGE_SIZE
+end
 
-         if fork_last_update and my_last_update and fork_last_update > my_last_update then
-            -- Found active fork
-            print(string.format("  [!] ACTIVE: %s (Last commit: %s)",
-                                f.full_name, fork_last_update:sub(1,10)))
-            table.insert(results, {
-                name = string.format("%s (Updated: %s)",
-                         f.full_name, fork_last_update:sub(1,10)),
-                children = sub_results
-            })
-         elseif #sub_results > 0 then
-            -- Parent inactive but has active children -> show in tree to maintain structure
-            print(string.format("  [.] %s (Inactive, but tracking %d active child-branches)",
-                                f.full_name, #sub_results))
-            table.insert(results, {
-                name = f.full_name .. " (Inactive parent)",
-                children = sub_results
-            })
-         else
-            -- Totally inactive branch
-            local last_date = fork_last_update and fork_last_update:sub(1,10) or "unknown"
-            print(string.format("  [-] %s (Last commit: %s)", f.full_name, last_date))
-         end
+local function escape(branch)
+   return (branch:gsub("[^%w%-%._~/]", function(char)
+      return ("%%%02X"):format(char:byte())
+   end))
+end
+
+local mine = must(get("/repos/" .. MY_REPO))
+local checked, changed = 0, 0
+
+local function report(repo, parent)
+   if repo.full_name == mine.full_name then return end
+   checked = checked + 1
+   -- a date is less than every time stamp of the same day
+   if type(repo.pushed_at) ~= "string" or repo.pushed_at < since then
+      return                    -- never pushed to, or not since the review
+   end
+   changed = changed + 1
+
+   print(("\n%s%s, pushed %s"):format(repo.full_name,
+      parent and " (fork of " .. parent .. ")" or "",
+      repo.pushed_at:sub(1, 10)))
+   local range = ("%s:%s...%s:%s"):format(
+      mine.owner.login, escape(mine.default_branch),
+      repo.owner.login, escape(repo.default_branch))
+   local comparison, message =
+      get("/repos/" .. mine.full_name .. "/compare/" .. range)
+   if not comparison then
+      print("   cannot be compared: " .. message)
+      return
+   end
+
+   local listed = 0
+   for _, item in ipairs(comparison.commits) do
+      local date = item.commit.committer.date
+      if date >= since then
+         listed = listed + 1
+         local subject = item.commit.message:match "^[^\r\n]*"
+         print(("   %s  %s  %s"):format(date:sub(1, 10), item.sha:sub(1, 7),
+                                        (subject:gsub("%c", " "))))
       end
    end
-   return results
-end
-
-local function draw(tree, indent)
-   indent = indent or ""
-   for i, node in ipairs(tree) do
-      local is_last = (i == #tree)
-      local branch = is_last and "|__ " or "|-- "
-      print(indent .. branch .. node.name)
-      local next_indent = indent .. (is_last and "    " or "|   ")
-      draw(node.children, next_indent)
+   if listed == 0 then
+      print("   no new commit in the branch " .. repo.default_branch)
+   end
+   local older = comparison.total_commits - listed
+   if older > 0 then
+      print(("   older commits that %s does not have: %d")
+            :format(mine.full_name, older))
+   end
+   if comparison.total_commits > 0 then
+      print("   https://github.com/" .. mine.full_name .. "/compare/" .. range)
    end
 end
 
-print("Scanning fork network for activity newer than yours...")
-print("Your last commit: " .. (my_last_update and my_last_update:sub(1,10) or "unknown"))
-print("--------------------------------------------------\n")
-
-local data = fetch_active_forks(ROOT_REPO, 1)
-
-print("\nNEW ACTIVITY FOUND:")
-if #data == 0 then
-   print("No public forks found with commits newer than your last update.")
-else
-   draw(data)
+local origin = mine.source or mine
+print(("Fork network of %s, changes since %s"):format(origin.full_name, since))
+if origin ~= mine then
+   report(must(get("/repos/" .. origin.full_name)))
 end
+eachFork(origin.full_name, report)
+print(("\n%d repositories checked, %d with changes"):format(checked, changed))
