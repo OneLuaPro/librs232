@@ -217,6 +217,18 @@ for _, format in ipairs {{8, "EVEN", 1}, {8, "ODD", 1}, {8, "NONE", 2},
    end)
 end
 
+test("a new port has the default settings", "ports", function()
+   local a, b = openPair(9600)
+   ok("close", a:close())
+   a = open(NAME_A)
+   equal("baud rate", core.RS232_BAUD_115200, a:baud_rate())
+   setup(b, 115200, 8, "NONE", 1)
+   drain(a)
+   drain(b)
+   transfer(a, b, "hello")
+   transfer(b, a, "hello")
+end)
+
 test("settings can be read back", "ports", function()
    local a = openPair()
    local settings = {

@@ -483,12 +483,13 @@ rs232_open(struct rs232_port_t *p)
 
 	SET_PORT_STATE(ux->fd, &term)
 
+	/* the functions below refuse a port that is not open */
+	p->status = RS232_PORT_OPEN;
 	rs232_set_baud(p, p->baud);
 	rs232_set_data(p, p->data);
 	rs232_set_parity(p, p->parity);
 	rs232_set_stop(p, p->stop);
 	rs232_set_flow(p, p->flow);
-	p->status = RS232_PORT_OPEN;
 
 	return RS232_ERR_NOERROR;
 }
